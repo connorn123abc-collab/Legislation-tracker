@@ -11,7 +11,8 @@ def get(path, **params):
     url = f"{API}/{path}?" + urllib.parse.urlencode({"token": TOKEN, **params})
     for attempt in range(4):
         try:
-            with urllib.request.urlopen(url, timeout=60) as r:
+            req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 (compatible; NYCBillTracker/1.0)", "Accept": "application/json"})
+            with urllib.request.urlopen(req, timeout=60) as r:
                 return json.load(r)
         except Exception as e:
             if attempt == 3:
