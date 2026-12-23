@@ -16,7 +16,8 @@ def get(path, **params):
         except Exception as e:
             if attempt == 3:
                 # never print the URL: it contains the token
-                raise RuntimeError(f"{path} failed: {type(e).__name__}") from None
+                detail = e.read().decode(errors="replace")[:500].replace(TOKEN, "***") if hasattr(e, "read") else ""
+                raise RuntimeError(f"{path} failed: {type(e).__name__} {getattr(e, 'code', '')} {detail}") from None
             time.sleep(2 ** attempt)
 
 def day(s): return (s or "")[:10]
