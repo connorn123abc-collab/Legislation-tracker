@@ -1,0 +1,66 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>NYC Bill Tracker</title>
+<link href="https://fonts.googleapis.com/css2?family=Public+Sans:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light;--bg:#f5f7fa;--card:#fff;--ink:#14213d;--mute:#56627a;--line:#d5dbe6;--hi:#d95f02;--ok:#18794e;--no:#b42318}
+@media(prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#0f1626;--card:#172036;--ink:#eef1f8;--mute:#a8b3ca;--line:#2d3953;--hi:#ff9a4d;--ok:#5fd39a;--no:#ff8a80}}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Public Sans",system-ui,sans-serif}
+main{max-width:860px;margin:auto;padding:24px 16px}
+h1{font-size:2.4rem;font-weight:800;margin:0}
+.mute{color:var(--mute);font-size:.9rem}
+.bar{display:flex;flex-wrap:wrap;gap:8px;margin:20px 0}
+input,select,button{font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:6px;padding:8px}
+input{flex:1 1 220px}button{cursor:pointer}
+article{background:var(--card);border-top:3px solid var(--line);padding:14px 16px;margin-bottom:12px}
+article.passed{border-color:var(--ok)}article.failed{border-color:var(--no)}article.pending{border-color:var(--hi)}
+h2{font-size:1.1rem;margin:4px 0}a{color:inherit}
+.who button{border:0;background:none;padding:0 8px 0 0;text-decoration:underline}
+.star[aria-pressed=true]{color:var(--hi);border-color:var(--hi)}
+ol{border-left:2px solid var(--line);padding-left:20px}
+</style></head><body><main>
+<h1>NYC Bill Tracker</h1>
+<p class="mute" id="info">Loading bills…</p>
+<div class="bar">
+<input id="q" type="search" placeholder="Search bill number, subject or committee" aria-label="Search">
+<select id="status" aria-label="Outcome"><option value="">All outcomes</option><option value="pending">Pending</option><option value="passed">Passed</option><option value="failed">Filed, withdrawn or vetoed</option></select>
+<select id="member" aria-label="Council member"><option value="">All council members</option></select>
+<select id="view" aria-label="View"><option value="">All bills</option><option value="watch">My watchlist</option><option value="amended">Amended</option><option value="changed">Changed in last 14 days</option></select>
+</div>
+<p class="mute" id="count"></p><div id="list"></div><button id="more" hidden>Show more bills</button>
+</main><script>
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>"&#"+c.charCodeAt(0)+";");
+let bills=[],limit=50,watch=new Set();
+try{watch=new Set(JSON.parse(localStorage.watch||"[]"))}catch{}
+const outcome=s=>/veto|filed|withdrawn|disapproved/i.test(s)?"failed":/enacted|adopted|approved|overrid/i.test(s)?"passed":"pending";
+const amended=b=>b.history.some(h=>/amend/i.test(h.action))||b.changes.some(c=>c.text.startsWith("Amended"));
+const recent=b=>b.changes.some(c=>Date.now()-Date.parse(c.date)<14*864e5);
+function draw(){
+ const q=$("q").value.toLowerCase(),s=$("status").value,m=$("member").value,v=$("view").value;
+ const found=bills.filter(b=>(!q||[b.file,b.name,b.title,b.committee].join(" ").toLowerCase().includes(q))
+  &&(!s||outcome(b.status)==s)&&(!m||b.sponsors.includes(m)||m in b.votes)
+  &&(!v||(v=="watch"?watch.has(b.id):v=="amended"?amended(b):recent(b))));
+ $("count").textContent=found.length?found.length+" bills":"No bills match. Clear a filter or search for something broader.";
+ $("more").hidden=found.length<=limit;
+ $("list").innerHTML=found.slice(0,limit).map(b=>`<article class="${outcome(b.status)}">
+<button class="star" data-watch="${b.id}" aria-pressed="${watch.has(b.id)}">${watch.has(b.id)?"★ Watching":"☆ Watch"}</button>
+<h2><a href="https://legistar.council.nyc.gov/gateway.aspx?M=L&ID=${b.id}" target="_blank" rel="noopener">${esc(b.file)}</a>: ${esc(b.name)}</h2>
+<div><strong>${esc(b.status)}</strong>${b.law?", law "+esc(b.law):""}</div>
+<div class="mute">Introduced ${esc(b.introduced)}. ${esc(b.committee)}.</div>
+<div class="who">Sponsors (lead first): ${b.sponsors.map(n=>`<button data-member="${esc(n)}">${esc(n)}</button>`).join("")}</div>
+<details><summary>Timeline and votes</summary><p>${esc(b.title)}</p><ol>${b.history.map(h=>`<li>${esc(h.date)}: ${esc(h.action)} (${esc(h.body)}) ${esc(h.result)}</li>`).join("")}</ol>
+${b.changes.map(c=>`<div class="mute">Detected ${esc(c.date)}: ${esc(c.text)}</div>`).join("")}
+<p>${Object.entries(b.votes).map(([n,x])=>esc(n)+": "+esc(x)).join("; ")}</p></details></article>`).join("");
+}
+for(const id of ["q","status","member","view"])$(id).oninput=()=>{limit=50;draw()};
+$("more").onclick=()=>{limit+=50;draw()};
+$("list").onclick=e=>{const d=e.target.dataset;
+ if(d.member){$("member").value=d.member;draw()}
+ if(d.watch){const id=+d.watch;watch.has(id)?watch.delete(id):watch.add(id);try{localStorage.watch=JSON.stringify([...watch])}catch{}draw()}};
+fetch("data/bills.json",{cache:"no-store"}).then(r=>{if(!r.ok)throw 0;return r.json()}).then(d=>{
+ bills=Object.values(d.bills).sort((a,b)=>b.introduced.localeCompare(a.introduced));
+ [...new Set(bills.flatMap(b=>[...b.sponsors,...Object.keys(b.votes)]))].sort().forEach(n=>$("member").add(new Option(n,n)));
+ $("info").textContent="City Council introductions from Legistar. Last synced "+d.synced+".";draw();
+}).catch(()=>$("info").textContent="No bill data yet. Run the sync (see README), then open this page through a web server.");
+</script></body></html>
